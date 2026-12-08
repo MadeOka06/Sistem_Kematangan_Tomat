@@ -1,0 +1,29 @@
+LAPORAN EVALUASI SVM
+==================================================
+Fitur          : 43
+Kelas          : Matang, Setengah Matang, Mentah
+Split          : group (per foto sumber)
+Data latih/uji : 2873 / 946
+
+CV Linear (C=1)  : 76.68%
+CV RBF (C=1)     : 77.41%
+CV RBF (C=10)    : 77.83%
+CV RBF (C=50)    : 76.79%
+
+Model terbaik  : SVM RBF (C=10)
+Akurasi uji    : 79.60%
+
+Confusion Matrix:
+[[281  48  22]
+ [ 44 195  34]
+ [ 14  31 277]]
+
+                 precision    recall  f1-score   support
+
+         Matang       0.83      0.80      0.81       351
+Setengah Matang       0.71      0.71      0.71       273
+         Mentah       0.83      0.86      0.85       322
+
+       accuracy                           0.80       946
+      macro avg       0.79      0.79      0.79       946
+   weighted avg       0.80      0.80      0.80       946

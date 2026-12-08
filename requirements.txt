@@ -2,5 +2,6 @@ opencv-python
 numpy
 matplotlib
 scikit-learn
+joblib
 Pillow
-streamlit
+streamlit>=1.50

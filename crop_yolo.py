@@ -1,4 +1,4 @@
-"""
+r"""
 crop_yolo.py - memotong setiap kotak tomat dari dataset YOLO
 menjadi file gambar per kelas (matang / setengah_matang / mentah).
 

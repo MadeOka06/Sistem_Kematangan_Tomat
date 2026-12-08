@@ -18,9 +18,15 @@ import cv2
 import matplotlib.pyplot as plt
 import streamlit as st
 
+# Muat ulang modul lokal setiap kali skrip dijalankan ulang. Streamlit menyimpan
+# modul yang sudah diimpor di memori, sehingga tanpa ini perubahan pada
+# ekstraksi_hsv.py / svm_model.py / deteksi_multi.py baru berlaku setelah
+# server di-restart (bisa memicu error "X has 58 features, but ... expects 43").
 import ekstraksi_hsv as _ekstraksi_hsv_mod
+import svm_model as _svm_mod
 import deteksi_multi as _deteksi_multi_mod
 importlib.reload(_ekstraksi_hsv_mod)
+importlib.reload(_svm_mod)
 importlib.reload(_deteksi_multi_mod)
 
 from preprocessing import preprocessing
@@ -39,10 +45,16 @@ st.caption("Mendukung deteksi banyak kriteria dalam 1 foto maupun klasifikasi 1 
 
 @st.cache_resource
 def load_or_train_model():
+    """Muat model tersimpan; latih ulang otomatis bila jumlah fiturnya tidak
+    cocok dengan dataset (misalnya setelah dataset diperbarui)."""
+    data = np.load(FILE_DATA) if os.path.exists(FILE_DATA) else None
+
     if os.path.exists(FILE_MODEL):
-        return muat_model(FILE_MODEL), "model_svm.joblib"
-    if os.path.exists(FILE_DATA):
-        data = np.load(FILE_DATA)
+        model = muat_model(FILE_MODEL)
+        if data is None or getattr(model, "n_features_in_", None) == data["X"].shape[1]:
+            return model, "model_svm.joblib"
+
+    if data is not None:
         return latih_svm(data["X"], data["y"], kernel="rbf", C=10.0), "latih dari dataset_fitur.npz"
     return None, None
 
@@ -122,19 +134,19 @@ if uploaded_file is not None:
 
             c_res1, c_res2 = st.columns(2)
             with c_res1:
-                st.image(img_asli_rgb, caption=f"Step 1 — Citra Asli ({w_asli}×{h_asli} px)", use_container_width=True)
+                st.image(img_asli_rgb, caption=f"Step 1 — Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
             with c_res2:
-                st.image(img_hasil_rgb, caption="Hasil Deteksi & Klasifikasi Multi-Kriteria", use_container_width=True)
+                st.image(img_hasil_rgb, caption="Hasil Deteksi & Klasifikasi Multi-Kriteria", width="stretch")
 
             # ================= STEP 2: SEGMENTASI & MORFOLOGI =================
             st.divider()
             st.markdown("### Step 2 — Segmentasi Warna HSV & Operasi Morfologi")
             st.caption("Memisahkan kandidat area buah (merah, kuning/oranye, hijau cerah halus) dari latar belakang daun.")
             s1, s2, s3, s4 = st.columns(4)
-            s1.image(detail_step["mask_merah"], caption="Mask Merah", use_container_width=True)
-            s2.image(detail_step["mask_kuning"], caption="Mask Kuning/Oranye", use_container_width=True)
-            s3.image(detail_step["mask_hijau"], caption="Mask Hijau Buah", use_container_width=True)
-            s4.image(detail_step["mask_bersih"], caption="Mask Gabungan (Morfologi)", use_container_width=True)
+            s1.image(detail_step["mask_merah"], caption="Mask Merah", width="stretch")
+            s2.image(detail_step["mask_kuning"], caption="Mask Kuning/Oranye", width="stretch")
+            s3.image(detail_step["mask_hijau"], caption="Mask Hijau Buah", width="stretch")
+            s4.image(detail_step["mask_bersih"], caption="Mask Gabungan (Morfologi)", width="stretch")
 
             # ================= STEP 3: DETAIL PER BUAH =================
             st.divider()
@@ -151,7 +163,7 @@ if uploaded_file is not None:
                     }
                     for d in deteksi
                 ]
-                st.dataframe(tabel, use_container_width=True, hide_index=True)
+                st.dataframe(tabel, width="stretch", hide_index=True)
             else:
                 st.warning("Tidak ada buah yang terdeteksi. Coba kecilkan 'Radius minimum buah' di sidebar.")
 
@@ -175,9 +187,9 @@ if uploaded_file is not None:
             st.caption("Crop persegi di bagian tengah citra lalu resize ke 500×500 piksel.")
             c1, c2 = st.columns(2)
             with c1:
-                st.image(img_asli_rgb, caption=f"Citra Asli ({w_asli}×{h_asli} px)", use_container_width=True)
+                st.image(img_asli_rgb, caption=f"Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
             with c2:
-                st.image(img_prep_rgb, caption="Hasil Preprocessing (500×500 px)", use_container_width=True)
+                st.image(img_prep_rgb, caption="Hasil Preprocessing (500×500 px)", width="stretch")
 
             st.divider()
             st.markdown("### Step 2 — Konversi Ruang Warna HSV & Masking ROI")
@@ -187,10 +199,10 @@ if uploaded_file is not None:
             h_vis = (hsv[..., 0].astype(np.float32) * (255.0 / 179.0)).astype(np.uint8)
 
             m1, m2, m3, m4 = st.columns(4)
-            m1.image(img_masked_rgb, caption="ROI Mask Elips Tengah", use_container_width=True)
-            m2.image(h_vis, caption="Channel H (Hue)", use_container_width=True)
-            m3.image(hsv[..., 1], caption="Channel S (Saturation)", use_container_width=True)
-            m4.image(hsv[..., 2], caption="Channel V (Value)", use_container_width=True)
+            m1.image(img_masked_rgb, caption="ROI Mask Elips Tengah", width="stretch")
+            m2.image(h_vis, caption="Channel H (Hue)", width="stretch")
+            m3.image(hsv[..., 1], caption="Channel S (Saturation)", width="stretch")
+            m4.image(hsv[..., 2], caption="Channel V (Value)", width="stretch")
 
             st.divider()
             st.markdown("### Step 3 — Ekstraksi Fitur HSV (43 Fitur)")
