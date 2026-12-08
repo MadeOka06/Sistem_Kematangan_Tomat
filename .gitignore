@@ -1,0 +1,18 @@
+# Python cache & environment
+__pycache__/
+*.py[cod]
+*$py.class
+env/
+venv/
+.venv/
+
+# Dataset gambar (ukuran besar)
+dataset/
+dataset_yolo/
+
+# Output sementara
+hasil_preprocessing.jpg
+
+# OS / Editor
+.DS_Store
+Thumbs.db
