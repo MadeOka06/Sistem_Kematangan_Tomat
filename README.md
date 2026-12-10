@@ -1,19 +1,19 @@
-# 🍅 Sistem Klasifikasi Kematangan Tomat (SVM + HSV)
+# 🍅 Sistem Klasifikasi Kematangan Tomat (SVM + HSI)
 
-Sistem identifikasi tingkat kematangan buah tomat berdasarkan citra. Dibangun
-dari pengembangan metode **HSI + KNN** (Jurnal Intechno Vol. 5 No. 1, 2023)
-menjadi pipeline berbasis **SVM + fitur HSV**.
+Sistem identifikasi tingkat kematangan buah tomat berdasarkan citra. Menerapkan
+metode **HSI** (Hue, Saturation, Intensity) sesuai Jurnal Intechno Vol. 5 No. 1,
+2023, yang dikembangkan menjadi ekstraksi **43 fitur HSI** + klasifikasi **SVM**.
 
 - **Algoritma ML** : Support Vector Machine (SVM), kernel RBF/Linear
-- **Ekstraksi fitur** : 43 fitur HSV (6 statistik + 34 histogram + 3 rasio warna)
+- **Ekstraksi fitur** : 43 fitur HSI (6 statistik + 34 histogram + 3 rasio warna)
 - **Kelas** : Matang / Setengah Matang / Mentah
 - **Preprocessing** : center-crop + resize 500×500
 - **Evaluasi** : split per foto sumber + cross-validation + holdout test
-- **Akurasi uji aktual** : ±79,6% (3 kelas, data uji 946 citra)
+- **Akurasi uji aktual** : ±79% (3 kelas, data uji 946 citra)
 
-> Catatan: README lama menyebut KNN + HSI dengan target 93%. Implementasi saat
-> ini memakai SVM dengan 43 fitur HSV, sehingga angka tersebut tidak berlaku
-> lagi. Lihat bagian **Hasil Evaluasi** di bawah.
+> Catatan: Versi awal memakai HSV + KNN. Implementasi saat ini memakai HSI dengan
+> 43 fitur (dikembangkan dari perhitungan HSI pada artikel) + SVM. Lihat bagian
+> **Hasil Evaluasi** di bawah.
 
 ---
 
@@ -22,7 +22,7 @@ menjadi pipeline berbasis **SVM + fitur HSV**.
 ```
 Sistem_Kematangan_Tomat/
 ├── preprocessing.py              # Langkah 1: crop + resize 500x500
-├── ekstraksi_hsv.py              # Langkah 2: 43 fitur HSV
+├── ekstraksi_hsi.py              # Langkah 2: 43 fitur HSI
 ├── build_dataset.py              # Langkah 3: susun dataset fitur (X, y, nama, grup)
 ├── svm_model.py                  # Langkah 4: pipeline SVM
 ├── evaluasi.py                   # Langkah 5: CV + holdout test + grafik
@@ -31,7 +31,7 @@ Sistem_Kematangan_Tomat/
 ├── app_streamlit.py              # Aplikasi web interaktif
 ├── crop_yolo.py                  # Utilitas potong dataset YOLO
 ├── generate_sample_dataset.py    # Dataset contoh sintetis
-├── ekstraksi_hsi.py              # Legacy: HSI (implementasi awal)
+├── ekstraksi_hsv.py              # Legacy: HSV (implementasi alternatif)
 ├── knn.py                        # Legacy: KNN (implementasi awal)
 ├── requirements.txt
 ├── dataset/                      # citra per kelas
@@ -81,7 +81,7 @@ python main.py --rebuild
 | Perintah | Fungsi |
 |---|---|
 | `python preprocessing.py <citra>` | Uji preprocessing 1 citra |
-| `python ekstraksi_hsv.py <citra>` | Uji ekstraksi 43 fitur |
+| `python ekstraksi_hsi.py <citra>` | Uji ekstraksi 43 fitur |
 | `python build_dataset.py` | Bangun `dataset_fitur.npz` |
 | `python evaluasi.py` | Evaluasi + simpan model & grafik |
 | `python main.py` | Semua langkah di atas |
@@ -97,7 +97,7 @@ Buka `http://localhost:8501`. Tersedia:
 - **Mode Banyak Buah** — deteksi semua kandidat buah, lingkaran berwarna
   (🔴 Matang, 🟡 Setengah Matang, 🟢 Mentah), tabel keyakinan.
 - **Mode 1 Buah** — klasifikasi satu buah + visualisasi tiap langkah
-  (preprocessing, HSV, histogram, probabilitas SVM).
+  (preprocessing, HSI, histogram, probabilitas SVM).
 
 ---
 
@@ -106,13 +106,13 @@ Buka `http://localhost:8501`. Tersedia:
 1. **Preprocessing** (`preprocessing.py`)
    - Ambil crop persegi di tengah citra, resize ke 500×500.
 
-2. **Ekstraksi fitur** (`ekstraksi_hsv.py`) — total **43 fitur**:
-   - **Statistik (6)**: mean/std H, S, V (H memakai *circular mean*).
-   - **Histogram (34)**: histogram ternormalisasi H 18 bin, S 8 bin, V 8 bin.
+2. **Ekstraksi fitur** (`ekstraksi_hsi.py`) — total **43 fitur**:
+   - **Statistik (6)**: mean/std H, S, I (H memakai *circular mean*).
+   - **Histogram (34)**: histogram ternormalisasi H 18 bin, S 8 bin, I 8 bin.
    - **Rasio warna (3)**: Merah, Kuning/Oranye, Hijau.
 
 3. **Klasifikasi** (`svm_model.py`)
-   - `StandardScaler + SVC(kernel='rbf', C=10, gamma='scale')`.
+   - `StandardScaler + SVC(kernel='rbf', C=1, gamma='scale')`.
 
 4. **Evaluasi** (`evaluasi.py`)
    - Split **per foto sumber** (`grup`) agar potongan dari foto yang sama
@@ -128,22 +128,22 @@ Buka `http://localhost:8501`. Tersedia:
 
 ## 📊 Hasil Evaluasi
 
-Dataset aktual: **3.819 citra** dari **840 foto sumber**.
+Dataset aktual: **3.819 citra** dari **840 foto sumber** (fitur HSI).
 
 | Konfigurasi | Akurasi Cross-Validation |
 |---|---|
-| Linear (C=1) | 76,68% |
-| RBF (C=1) | 77,41% |
-| **RBF (C=10)** | **77,83%** |
-| RBF (C=50) | 76,79% |
+| Linear (C=1) | 75,43% |
+| **RBF (C=1)** | **76,65%** |
+| RBF (C=10) | 76,51% |
+| RBF (C=50) | 75,29% |
 
-Akurasi holdout test model terbaik: **79,60%** (946 citra uji).
+Akurasi holdout test model terbaik: **78,86%** (946 citra uji).
 
 | Kelas | Precision | Recall | F1 |
 |---|---|---|---|
-| Matang | 0,83 | 0,80 | 0,81 |
-| Setengah Matang | 0,71 | 0,71 | 0,71 |
-| Mentah | 0,83 | 0,86 | 0,85 |
+| Matang | 0,82 | 0,79 | 0,80 |
+| Setengah Matang | 0,69 | 0,70 | 0,69 |
+| Mentah | 0,84 | 0,86 | 0,85 |
 
 ---
 
@@ -153,7 +153,7 @@ Akurasi holdout test model terbaik: **79,60%** (946 citra uji).
   atau buah yang saling menutup penuh masih bisa terlewat.
 - Objek selain tomat (daun, tangan, meja) tidak dikenali sebagai kelas khusus;
   sistem tetap memilih salah satu dari 3 kelas kematangan.
-- Model berbasis fitur warna HSV, bukan deep learning. Untuk target akurasi
+- Model berbasis fitur warna HSI, bukan deep learning. Untuk target akurasi
   lebih tinggi, pertimbangkan fitur tambahan atau transfer learning CNN.
 
 ---

@@ -22,7 +22,7 @@ from sklearn.svm import SVC
 LABEL_NAMES = {0: "Matang", 1: "Setengah Matang", 2: "Mentah"}
 
 
-def buat_model_svm(kernel="rbf", C=10.0):
+def buat_model_svm(kernel="rbf", C=1.0):
     """Membuat pipeline StandardScaler + SVC."""
     return make_pipeline(
         StandardScaler(),

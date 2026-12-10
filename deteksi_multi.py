@@ -1,7 +1,7 @@
 """
 deteksi_multi.py - DETEKSI & KLASIFIKASI BANYAK TOMAT DALAM SATU FOTO
 Menggunakan segmentasi warna HSV + morfologi + pemisahan objek (distance transform)
-lalu mengklasifikasikan setiap buah menggunakan ekstraksi_hsv + model SVM.
+lalu mengklasifikasikan setiap buah menggunakan ekstraksi_hsi + model SVM.
 
 Warna lingkaran hasil:
   - Matang          -> Merah
@@ -12,7 +12,7 @@ Warna lingkaran hasil:
 import cv2
 import numpy as np
 
-from ekstraksi_hsv import ekstraksi_hsv
+from ekstraksi_hsi import ekstraksi_hsi
 from svm_model import prediksi_svm
 
 LABEL_NAMES = {0: "Matang", 1: "Setengah Matang", 2: "Mentah"}
@@ -141,7 +141,7 @@ def deteksi_dan_klasifikasi_multi(img_bgr, model, min_radius=12):
             continue
 
         roi_500 = cv2.resize(roi, (500, 500))
-        fitur = ekstraksi_hsv(roi_500)
+        fitur = ekstraksi_hsi(roi_500)
         pred, proba = prediksi_svm(model, fitur)
 
         ringkasan[pred] += 1

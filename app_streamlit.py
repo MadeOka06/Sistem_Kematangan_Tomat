@@ -10,8 +10,11 @@ COMMAND:
     streamlit run app_streamlit.py
 """
 
+import csv
+import hashlib
 import html
 import importlib
+import io
 import os
 import tempfile
 import textwrap
@@ -23,18 +26,18 @@ import streamlit as st
 
 # Muat ulang modul lokal setiap kali skrip dijalankan ulang. Streamlit menyimpan
 # modul yang sudah diimpor di memori, sehingga tanpa ini perubahan pada
-# ekstraksi_hsv.py / svm_model.py / deteksi_multi.py baru berlaku setelah
+# ekstraksi_hsi.py / svm_model.py / deteksi_multi.py baru berlaku setelah
 # server di-restart (bisa memicu error "X has 58 features, but ... expects 43").
-import ekstraksi_hsv as _ekstraksi_hsv_mod
+import ekstraksi_hsi as _ekstraksi_hsi_mod
 import svm_model as _svm_mod
 import deteksi_multi as _deteksi_multi_mod
 
-importlib.reload(_ekstraksi_hsv_mod)
+importlib.reload(_ekstraksi_hsi_mod)
 importlib.reload(_svm_mod)
 importlib.reload(_deteksi_multi_mod)
 
 from deteksi_multi import deteksi_dan_klasifikasi_multi
-from ekstraksi_hsv import ekstraksi_hsv_detail
+from ekstraksi_hsi import ekstraksi_hsi_detail
 from preprocessing import preprocessing
 from svm_model import latih_svm, muat_model, prediksi_svm
 
@@ -43,12 +46,15 @@ FILE_DATA = "dataset_fitur.npz"
 FILE_MODEL = "model_svm.joblib"
 
 STEPS = [
-    (1, "Welcome"),
+    (1, "Sambutan"),
     (2, "Mode"),
-    (3, "Config"),
-    (4, "Upload"),
-    (5, "Summary"),
+    (3, "Pengaturan"),
+    (4, "Unggah"),
+    (5, "Ringkasan"),
 ]
+
+MAX_IMAGE_MB = 10            # batas ukuran file citra yang boleh diunggah
+CONTOH_DIR = "contoh"        # folder berisi citra contoh untuk demo
 
 MODES = [
     "Banyak Buah dalam 1 Foto (Multi-Kriteria)",
@@ -351,7 +357,7 @@ def _inject_wizard_css(max_width_px):
             background: #F0FDF4 !important;
         }}
 
-        /* Tombol Back (Putih Pill) & Next (Hijau Pill) */
+        /* Tombol Kembali (Putih Pill) & Lanjut (Hijau Pill) */
         .st-key-btn_back button {{
             width: 100%;
             height: 46px;
@@ -639,17 +645,17 @@ def load_or_train_model():
             return model, "model_svm.joblib"
 
     if data is not None:
-        return latih_svm(data["X"], data["y"], kernel="rbf", C=10.0), "latih dari dataset_fitur.npz"
+        return latih_svm(data["X"], data["y"], kernel="rbf", C=1.0), "latih dari dataset_fitur.npz"
     return None, None
 
 
-def _plot_histogram_hsv(hist_h, hist_s, hist_v):
-    """Membuat grafik 3 subplot terang minimalis untuk histogram H, S, dan V."""
+def _plot_histogram_hsi(hist_h, hist_s, hist_i):
+    """Membuat grafik 3 subplot terang minimalis untuk histogram H, S, dan I."""
     fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.2), facecolor="#FFFFFF")
     configs = [
         (hist_h, "#EF4444", "Histogram Hue (18 bin)", "Bin H"),
         (hist_s, "#F59E0B", "Histogram Saturation (8 bin)", "Bin S"),
-        (hist_v, "#10B981", "Histogram Value (8 bin)", "Bin V"),
+        (hist_i, "#10B981", "Histogram Intensity (8 bin)", "Bin I"),
     ]
     for ax, (data_hist, color, title, xlabel) in zip(axes, configs):
         ax.set_facecolor("#F8FAFC")
@@ -682,7 +688,7 @@ def _init_state():
             st.session_state[key] = val
 
 
-def _render_nav_buttons(back_label="Back", next_label="Next", show_back=True, next_action=None):
+def _render_nav_buttons(back_label="Kembali", next_label="Lanjut", show_back=True, next_action=None):
     st.markdown("<div style='height:0.9rem'></div>", unsafe_allow_html=True)
     c_back, c_next = st.columns(2, gap="medium")
     clicked_back = False
@@ -707,7 +713,7 @@ def _render_nav_buttons(back_label="Back", next_label="Next", show_back=True, ne
 def _render_step_welcome(sumber):
     _render_card_header(
         "Selamat Datang di TomatoVision",
-        "Klasifikasi tingkat kematangan buah tomat otomatis menggunakan ekstraksi warna HSV dan SVM.",
+        "Klasifikasi tingkat kematangan buah tomat otomatis menggunakan ekstraksi warna HSI dan SVM.",
     )
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -721,8 +727,8 @@ def _render_step_welcome(sumber):
     with c2:
         st.markdown(
             '<div class="tv-soft-card">'
-            '<div class="tv-soft-title">2. 43 Fitur HSV</div>'
-            '<div class="tv-soft-desc">Statistik circular Hue/S/V, 34 bin histogram, dan rasio warna Merah, Kuning, Hijau.</div>'
+            '<div class="tv-soft-title">2. 43 Fitur HSI</div>'
+            '<div class="tv-soft-desc">Statistik circular Hue/S/I, 34 bin histogram, dan rasio warna Merah, Kuning, Hijau.</div>'
             '</div>',
             unsafe_allow_html=True,
         )
@@ -746,7 +752,7 @@ def _render_step_welcome(sumber):
             for col, (path, cap) in zip(cols, existing_eval):
                 col.image(path, caption=cap, width="stretch")
 
-    _render_nav_buttons(show_back=False, next_label="Next")
+    _render_nav_buttons(show_back=False, next_label="Lanjut")
 
 
 def _render_step_mode():
@@ -777,12 +783,12 @@ def _render_step_mode():
             '<div class="tv-soft-card">'
             '<div class="tv-soft-title">Mode 1 Buah Tunggal</div>'
             '<div class="tv-soft-desc">Mengklasifikasikan satu foto tomat fokus di tengah beserta visualisasi lengkap '
-            'preprocessing, kanal HSV, 43 fitur statistik/histogram, dan probabilitas SVM.</div>'
+            'preprocessing, kanal HSI, 43 fitur statistik/histogram, dan probabilitas SVM.</div>'
             '</div>',
             unsafe_allow_html=True,
         )
 
-    _render_nav_buttons(back_label="Back", next_label="Next")
+    _render_nav_buttons(back_label="Kembali", next_label="Lanjut")
 
 
 def _render_step_config():
@@ -797,6 +803,7 @@ def _render_step_config():
             max_value=35,
             value=int(st.session_state["min_radius"]),
             step=1,
+            help="Radius terkecil yang masih dianggap buah. Turunkan bila banyak tomat kecil yang tidak terdeteksi.",
         )
     else:
         st.info("Mode 1 Buah Tunggal menggunakan center-crop otomatis ke ukuran 500×500 px (tanpa parameter radius).")
@@ -812,21 +819,38 @@ def _render_step_config():
             unsafe_allow_html=True,
         )
 
-    _render_nav_buttons(back_label="Back", next_label="Next")
+    _render_nav_buttons(back_label="Kembali", next_label="Lanjut")
+
+
+def _list_contoh_images():
+    """Mengembalikan daftar nama citra contoh di folder CONTOH_DIR (jika ada)."""
+    if not os.path.isdir(CONTOH_DIR):
+        return []
+    ekstensi = (".jpg", ".jpeg", ".png", ".bmp")
+    return [f for f in sorted(os.listdir(CONTOH_DIR)) if f.lower().endswith(ekstensi)]
 
 
 def _render_step_upload():
     _render_card_header(
-        "Upload Your Photo",
-        f"Unggah citra tomat (JPG, PNG, BMP) · Mode aktif: {st.session_state['mode']}",
+        "Unggah Foto Tomat",
+        f"Citra JPG, PNG, atau BMP · Mode aktif: {st.session_state['mode']}",
     )
     uploaded_file = st.file_uploader(
-        "Upload citra tomat (JPG/PNG)",
+        "Pilih atau seret foto tomat (JPG, PNG, BMP)",
         type=["jpg", "jpeg", "png", "bmp"],
     )
     if uploaded_file is not None:
-        st.session_state["uploaded_bytes"] = uploaded_file.getvalue()
-        st.session_state["uploaded_name"] = uploaded_file.name
+        data = uploaded_file.getvalue()
+        if len(data) > MAX_IMAGE_MB * 1024 * 1024:
+            st.error(
+                f"Ukuran file {len(data) / 1024 / 1024:.1f} MB melebihi batas {MAX_IMAGE_MB} MB. "
+                "Pilih foto dengan ukuran lebih kecil."
+            )
+            st.session_state["uploaded_bytes"] = None
+            st.session_state["uploaded_name"] = None
+        else:
+            st.session_state["uploaded_bytes"] = data
+            st.session_state["uploaded_name"] = uploaded_file.name
 
     if st.session_state["uploaded_bytes"] is not None:
         kb = len(st.session_state["uploaded_bytes"]) / 1024.0
@@ -838,14 +862,316 @@ def _render_step_upload():
             unsafe_allow_html=True,
         )
 
+    contoh = _list_contoh_images()
+    if contoh:
+        st.markdown("Belum punya foto? **Gunakan contoh citra** yang tersedia:")
+        n_kolom = min(3, len(contoh))
+        kolom_contoh = st.columns(n_kolom)
+        for i, f in enumerate(contoh):
+            with kolom_contoh[i % n_kolom]:
+                st.image(os.path.join(CONTOH_DIR, f), width="stretch")
+                label = os.path.splitext(f)[0].replace("_", " ").title()
+                if st.button(f"Pakai · {label}", key=f"btn_contoh_{f}", use_container_width=True):
+                    with open(os.path.join(CONTOH_DIR, f), "rb") as fh:
+                        st.session_state["uploaded_bytes"] = fh.read()
+                    st.session_state["uploaded_name"] = f
+                    st.session_state["_analisis_key"] = None  # paksa analisis ulang
+                    st.session_state["wizard_step"] = 5
+                    st.rerun()
+
+    st.caption(f"Maksimal {MAX_IMAGE_MB} MB per file. Gunakan foto dengan pencahayaan cukup dan latar yang kontras.")
+
     def _go_summary():
         if st.session_state["uploaded_bytes"] is None:
-            st.warning("Silakan pilih atau seret foto tomat terlebih dahulu sebelum menekan Next.")
+            st.warning("Silakan pilih atau seret foto tomat terlebih dahulu sebelum menekan Lanjut.")
             return
         st.session_state["wizard_step"] = 5
         st.rerun()
 
-    _render_nav_buttons(back_label="Back", next_label="Next", next_action=_go_summary)
+    _render_nav_buttons(back_label="Kembali", next_label="Lanjut", next_action=_go_summary)
+
+
+def _compute_analisis(model, img_bytes, file_name, mode):
+    """Menjalankan seluruh pipeline analisis (deteksi/ekstraksi fitur + SVM) satu kali.
+    Mengembalikan dict hasil, atau None bila citra gagal dibaca."""
+    arr = np.frombuffer(img_bytes, np.uint8)
+    img_asli_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img_asli_bgr is None:
+        return None
+
+    img_asli_rgb = cv2.cvtColor(img_asli_bgr, cv2.COLOR_BGR2RGB)
+    h_asli, w_asli = img_asli_bgr.shape[:2]
+
+    if mode == MODES[0]:
+        min_radius = int(st.session_state.get("min_radius", 12))
+        img_hasil_bgr, deteksi, ringkasan, detail_step = deteksi_dan_klasifikasi_multi(
+            img_asli_bgr, model, min_radius=min_radius
+        )
+        return {
+            "mode": mode,
+            "file_name": file_name,
+            "img_asli_rgb": img_asli_rgb,
+            "img_hasil_rgb": cv2.cvtColor(img_hasil_bgr, cv2.COLOR_BGR2RGB),
+            "img_hasil_bgr": img_hasil_bgr,
+            "deteksi": deteksi,
+            "ringkasan": ringkasan,
+            "detail_step": detail_step,
+            "w_asli": w_asli,
+            "h_asli": h_asli,
+            "min_radius": min_radius,
+        }
+
+    # Mode tunggal: preprocessing membutuhkan path file, tulis ke temp lalu hapus.
+    suffix = os.path.splitext(file_name)[1] or ".jpg"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(img_bytes)
+        tmp_path = tmp.name
+    try:
+        img_prep = preprocessing(tmp_path)
+        fitur, detail = ekstraksi_hsi_detail(img_prep)
+        pred, proba = prediksi_svm(model, fitur)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+    return {
+        "mode": mode,
+        "file_name": file_name,
+        "img_asli_rgb": img_asli_rgb,
+        "w_asli": w_asli,
+        "h_asli": h_asli,
+        "img_prep_rgb": cv2.cvtColor(img_prep, cv2.COLOR_BGR2RGB),
+        "img_prep_bgr": img_prep,
+        "fitur": fitur,
+        "detail": detail,
+        "pred": int(pred),
+        "proba": proba,
+    }
+
+
+def _render_summary_multi(hasil):
+    img_asli_rgb = hasil["img_asli_rgb"]
+    img_hasil_rgb = hasil["img_hasil_rgb"]
+    img_hasil_bgr = hasil["img_hasil_bgr"]
+    deteksi = hasil["deteksi"]
+    ringkasan = hasil["ringkasan"]
+    detail_step = hasil["detail_step"]
+    w_asli, h_asli = hasil["w_asli"], hasil["h_asli"]
+    min_radius = hasil["min_radius"]
+    file_name = hasil["file_name"]
+    total_buah = len(deteksi)
+
+    _render_card_header(
+        "Ringkasan Deteksi Multi-Kriteria",
+        f"Berkas: {file_name} ({w_asli}×{h_asli} px) · Total terdeteksi: {total_buah} buah",
+    )
+
+    k0, k1, k2, k3 = st.columns(4)
+    k0.markdown(_render_kpi_card("Total Terdeteksi", f"{total_buah} buah", f"Min radius {min_radius} px", "#111827"), unsafe_allow_html=True)
+    for col_k, idx in zip((k1, k2, k3), (0, 1, 2)):
+        t = CLASS_THEME[idx]
+        jml = ringkasan[idx]
+        pct = (jml / total_buah * 100.0) if total_buah > 0 else 0.0
+        col_k.markdown(_render_kpi_card(t["nama"], f"{jml} buah", f"{pct:.1f}% · {t['marker']}", t["accent"]), unsafe_allow_html=True)
+
+    tab1, tab2, tab3 = st.tabs(["Hasil Deteksi", "Step 2: Segmentasi HSV", "Step 3: Detail Per Buah"])
+
+    with tab1:
+        c1, c2 = st.columns(2)
+        c1.image(img_asli_rgb, caption=f"Step 1 — Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
+        c2.image(img_hasil_rgb, caption="Hasil Deteksi & Klasifikasi Multi-Kriteria", width="stretch")
+
+        ok_enc, png_buf = cv2.imencode(".png", img_hasil_bgr)
+        if ok_enc:
+            base_name = os.path.splitext(file_name)[0]
+            st.download_button(
+                label="Unduh Citra Hasil Deteksi (PNG)",
+                data=png_buf.tobytes(),
+                file_name=f"deteksi_{base_name}.png",
+                mime="image/png",
+            )
+
+        if total_buah == 0:
+            st.warning(
+                "Tidak ada buah yang terdeteksi. Coba perbaiki pencahayaan, gunakan foto lebih dekat, "
+                "atau kecilkan 'Radius minimum buah' di langkah Pengaturan."
+            )
+            if st.button("Kecilkan radius & atur ulang", key="btn_smaller_radius"):
+                st.session_state["min_radius"] = max(8, int(min_radius) - 4)
+                st.session_state["_analisis_key"] = None
+                st.session_state["wizard_step"] = 3
+                st.rerun()
+        else:
+            jumlah_rendah = sum(1 for d in deteksi if d["keyakinan"] < 0.5)
+            if jumlah_rendah:
+                st.warning(
+                    f"{jumlah_rendah} dari {total_buah} buah memiliki keyakinan < 50%. "
+                    "Periksa visual apakah objek benar merupakan tomat atau pencahayaan kurang ideal."
+                )
+
+    with tab2:
+        st.caption("Memisahkan kandidat area buah (merah, kuning/oranye, hijau cerah halus) dari latar belakang daun.")
+        s1, s2, s3, s4 = st.columns(4)
+        s1.image(detail_step["mask_merah"], caption="Mask Merah", width="stretch")
+        s2.image(detail_step["mask_kuning"], caption="Mask Kuning/Oranye", width="stretch")
+        s3.image(detail_step["mask_hijau"], caption="Mask Hijau Buah", width="stretch")
+        s4.image(detail_step["mask_bersih"], caption="Mask Gabungan (Morfologi)", width="stretch")
+
+    with tab3:
+        if deteksi:
+            tabel = [
+                {
+                    "No": f"#{d['id']}",
+                    "Kriteria": d["kelas"],
+                    "Lingkaran": {0: "Merah", 1: "Kuning", 2: "Hijau"}[d["kelas_idx"]],
+                    "Keyakinan (%)": round(d["keyakinan"] * 100, 1),
+                    "Posisi (x, y)": f"{d['pusat']}",
+                    "Radius (px)": d["radius"],
+                }
+                for d in deteksi
+            ]
+            st.dataframe(
+                tabel,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Keyakinan (%)": st.column_config.ProgressColumn(
+                        "Keyakinan SVM", format="%.1f%%", min_value=0.0, max_value=100.0
+                    )
+                },
+            )
+
+            buf_csv = io.StringIO()
+            penulis_csv = csv.writer(buf_csv)
+            penulis_csv.writerow(["No", "Kriteria", "Lingkaran", "Keyakinan (%)", "Posisi (x, y)", "Radius (px)"])
+            for d in deteksi:
+                penulis_csv.writerow([
+                    f"#{d['id']}",
+                    d["kelas"],
+                    {0: "Merah", 1: "Kuning", 2: "Hijau"}[d["kelas_idx"]],
+                    round(d["keyakinan"] * 100, 1),
+                    d["pusat"],
+                    d["radius"],
+                ])
+            st.download_button(
+                "Unduh Tabel Per Buah (CSV)",
+                data=buf_csv.getvalue(),
+                file_name=f"tabel_deteksi_{os.path.splitext(file_name)[0]}.csv",
+                mime="text/csv",
+            )
+        else:
+            st.warning("Tidak ada deteksi untuk ditampilkan pada tabel.")
+
+
+def _render_summary_tunggal(hasil):
+    img_asli_rgb = hasil["img_asli_rgb"]
+    img_prep_rgb = hasil["img_prep_rgb"]
+    img_prep_bgr = hasil["img_prep_bgr"]
+    detail = hasil["detail"]
+    pred = hasil["pred"]
+    proba = hasil["proba"]
+    w_asli, h_asli = hasil["w_asli"], hasil["h_asli"]
+    file_name = hasil["file_name"]
+    t_pred = CLASS_THEME[pred]
+
+    _render_card_header(
+        "Ringkasan Klasifikasi Tunggal",
+        f"Berkas: {file_name} ({w_asli}×{h_asli} px)",
+    )
+
+    st.markdown(
+        f'<div class="tv-verdict" style="background:{t_pred["soft_bg"]};border:1px solid {t_pred["border"]};">'
+        f'<div>'
+        f'<div style="font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:{t_pred["accent"]};">Hasil Akhir Klasifikasi</div>'
+        f'<div style="font-size:1.55rem;font-weight:700;color:#111827;">{html.escape(t_pred["nama"])}</div>'
+        f'<div style="font-size:0.85rem;color:#4B5563;">{html.escape(t_pred["desc"])}</div>'
+        f'</div>'
+        f'<div style="text-align:right;">'
+        f'<div style="font-size:1.85rem;font-weight:700;color:{t_pred["accent"]};">{proba[pred] * 100:.1f}%</div>'
+        f'<div style="font-size:0.72rem;font-weight:600;color:#6B7280;">KEYAKINAN SVM</div>'
+        f'</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    if proba[pred] < 0.5:
+        st.warning(
+            "Keyakinan SVM rendah (< 50%). Kemungkinan objek bukan tomat atau pencahayaan kurang ideal — "
+            "hasil perlu diverifikasi secara visual."
+        )
+
+    tab1, tab2, tab3 = st.tabs(["Probabilitas & Rasio", "Step 1 & 2: HSI", "Step 3: 43 Fitur & Histogram"])
+
+    with tab1:
+        c_left, c_right = st.columns(2)
+        with c_left:
+            st.markdown("**Probabilitas Kelas SVM**")
+            for idx, nama in LABEL_NAMES.items():
+                _render_gauge(nama, proba[idx], CLASS_THEME[idx]["accent"])
+        with c_right:
+            st.markdown("**Rasio Piksel Warna Dominan**")
+            rasio_colors = {"Merah": "#EF4444", "Kuning/Oranye": "#F59E0B", "Hijau": "#10B981"}
+            for nama_warna, rasio in detail["rasio_warna"].items():
+                _render_gauge(nama_warna, rasio, rasio_colors.get(nama_warna, "#10B981"))
+
+    with tab2:
+        c1, c2 = st.columns(2)
+        c1.image(img_asli_rgb, caption=f"Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
+        c2.image(img_prep_rgb, caption="Hasil Preprocessing (500×500 px)", width="stretch")
+
+        hsi = detail["hsi"]
+        mask = detail["mask"]
+        img_masked_rgb = cv2.bitwise_and(img_prep_rgb, img_prep_rgb, mask=mask)
+        h_vis = (hsi[..., 0].astype(np.float32) * (255.0 / 360.0)).astype(np.uint8)
+        s_vis = (hsi[..., 1].astype(np.float32) * 255.0).astype(np.uint8)
+        i_vis = (hsi[..., 2].astype(np.float32) * 255.0).astype(np.uint8)
+        m1, m2, m3, m4 = st.columns(4)
+        m1.image(img_masked_rgb, caption="ROI Mask Elips Tengah", width="stretch")
+        m2.image(h_vis, caption="Channel H (Hue)", width="stretch")
+        m3.image(s_vis, caption="Channel S (Saturation)", width="stretch")
+        m4.image(i_vis, caption="Channel I (Intensity)", width="stretch")
+
+    with tab3:
+        stat_cols = st.columns(6)
+        for col, (k_stat, v_stat) in zip(stat_cols, detail["statistik"].items()):
+            col.metric(k_stat, f"{v_stat:.4f}")
+
+        fig_hist = _plot_histogram_hsi(detail["hist_h"], detail["hist_s"], detail["hist_i"])
+        st.pyplot(fig_hist)
+        plt.close(fig_hist)
+
+        buf_csv = io.StringIO()
+        penulis_csv = csv.writer(buf_csv)
+        penulis_csv.writerow(["Grup", "Nama Fitur", "Nilai"])
+        for k_stat, v_stat in detail["statistik"].items():
+            penulis_csv.writerow(["Statistik", k_stat, f"{v_stat:.6f}"])
+        for i_bin, v_bin in enumerate(detail["hist_h"], start=1):
+            penulis_csv.writerow(["Histogram H", f"bin_{i_bin}", f"{v_bin:.6f}"])
+        for i_bin, v_bin in enumerate(detail["hist_s"], start=1):
+            penulis_csv.writerow(["Histogram S", f"bin_{i_bin}", f"{v_bin:.6f}"])
+        for i_bin, v_bin in enumerate(detail["hist_i"], start=1):
+            penulis_csv.writerow(["Histogram I", f"bin_{i_bin}", f"{v_bin:.6f}"])
+        for k_rasio, v_rasio in detail["rasio_warna"].items():
+            penulis_csv.writerow(["Rasio Warna", k_rasio, f"{v_rasio:.6f}"])
+
+        ok_enc, png_buf = cv2.imencode(".png", img_prep_bgr)
+        base_name = os.path.splitext(file_name)[0]
+        cc1, cc2 = st.columns(2)
+        if ok_enc:
+            cc1.download_button(
+                "Unduh Citra Preprocessing (PNG)",
+                data=png_buf.tobytes(),
+                file_name=f"preprocessing_{base_name}.png",
+                mime="image/png",
+                use_container_width=True,
+            )
+        cc2.download_button(
+            "Unduh 43 Fitur (CSV)",
+            data=buf_csv.getvalue(),
+            file_name=f"fitur_{base_name}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
 
 
 def _render_step_summary(model):
@@ -854,181 +1180,64 @@ def _render_step_summary(model):
 
     if not img_bytes:
         _render_card_header("Ringkasan Analisis", "Belum ada citra yang diunggah.")
-        st.warning("Silakan kembali ke langkah Upload untuk memilih foto tomat.")
-        _render_nav_buttons(back_label="Back", next_label="Ke Upload", next_action=lambda: (
-            st.session_state.__setitem__("wizard_step", 4), st.rerun()
-        ))
+        st.warning("Silakan kembali ke langkah Unggah untuk memilih foto tomat.")
+        _render_nav_buttons(
+            back_label="Kembali",
+            next_label="Ke Unggah",
+            next_action=lambda: (st.session_state.__setitem__("wizard_step", 4), st.rerun()),
+        )
         return
 
-    suffix = os.path.splitext(file_name)[1] or ".jpg"
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(img_bytes)
-        tmp_path = tmp.name
+    mode = st.session_state["mode"]
 
-    try:
-        img_asli_bgr = cv2.imread(tmp_path)
-        if img_asli_bgr is None:
-            st.error("Gagal membaca file citra.")
+    # Fingerprint analisis: citra berubah / mode berubah / radius berubah -> hitung ulang.
+    # Sebaliknya, berpindah-pindah tab atau klik tombol tidak perlu menghitung ulang.
+    md5_citra = hashlib.md5(img_bytes).hexdigest()[:16]
+    if mode == MODES[0]:
+        fingerprint = (md5_citra, mode, int(st.session_state["min_radius"]))
+    else:
+        fingerprint = (md5_citra, mode)
+
+    if st.session_state.get("_analisis_key") != fingerprint:
+        with st.spinner(f"Menganalisis {file_name}… mohon tunggu."):
+            hasil = _compute_analisis(model, img_bytes, file_name, mode)
+        if hasil is None:
+            st.error("Gagal membaca file citra. Unggah ulang foto dengan format yang benar (JPG/PNG/BMP).")
+            _render_nav_buttons(
+                back_label="Kembali",
+                next_label="Unggah Lagi",
+                next_action=lambda: (
+                    st.session_state.__setitem__("_analisis_key", None),
+                    st.session_state.__setitem__("wizard_step", 4),
+                    st.rerun(),
+                ),
+            )
             return
+        st.session_state["_analisis"] = hasil
+        st.session_state["_analisis_key"] = fingerprint
 
-        h_asli, w_asli = img_asli_bgr.shape[:2]
-        img_asli_rgb = cv2.cvtColor(img_asli_bgr, cv2.COLOR_BGR2RGB)
-        mode = st.session_state["mode"]
+    hasil = st.session_state["_analisis"]
 
-        if mode == MODES[0]:
-            min_radius = int(st.session_state["min_radius"])
-            img_hasil_bgr, deteksi, ringkasan, detail_step = deteksi_dan_klasifikasi_multi(
-                img_asli_bgr, model, min_radius=min_radius
-            )
-            img_hasil_rgb = cv2.cvtColor(img_hasil_bgr, cv2.COLOR_BGR2RGB)
-            total_buah = len(deteksi)
+    if hasil["mode"] == MODES[0]:
+        _render_summary_multi(hasil)
+    else:
+        _render_summary_tunggal(hasil)
 
-            _render_card_header(
-                "Ringkasan Deteksi Multi-Kriteria",
-                f"Berkas: {file_name} ({w_asli}×{h_asli} px) · Total terdeteksi: {total_buah} buah",
-            )
+    def _reset_upload():
+        st.session_state["uploaded_bytes"] = None
+        st.session_state["uploaded_name"] = None
+        st.session_state["_analisis_key"] = None
+        st.session_state["_analisis"] = None
+        st.session_state["wizard_step"] = 4
+        st.rerun()
 
-            k0, k1, k2, k3 = st.columns(4)
-            k0.markdown(_render_kpi_card("Total Terdeteksi", f"{total_buah} buah", f"Min radius {min_radius} px", "#111827"), unsafe_allow_html=True)
-            for col_k, idx in zip((k1, k2, k3), (0, 1, 2)):
-                t = CLASS_THEME[idx]
-                jml = ringkasan[idx]
-                pct = (jml / total_buah * 100.0) if total_buah > 0 else 0.0
-                col_k.markdown(_render_kpi_card(t["nama"], f"{jml} buah", f"{pct:.1f}% · {t['marker']}", t["accent"]), unsafe_allow_html=True)
-
-            tab1, tab2, tab3 = st.tabs(["Hasil Deteksi", "Step 2: Segmentasi HSV", "Step 3: Detail Per Buah"])
-
-            with tab1:
-                c1, c2 = st.columns(2)
-                c1.image(img_asli_rgb, caption=f"Step 1 — Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
-                c2.image(img_hasil_rgb, caption="Hasil Deteksi & Klasifikasi Multi-Kriteria", width="stretch")
-
-                ok_enc, png_buf = cv2.imencode(".png", img_hasil_bgr)
-                if ok_enc:
-                    base_name = os.path.splitext(file_name)[0]
-                    st.download_button(
-                        label="Unduh Citra Hasil Deteksi (PNG)",
-                        data=png_buf.tobytes(),
-                        file_name=f"deteksi_{base_name}.png",
-                        mime="image/png",
-                    )
-
-            with tab2:
-                st.caption("Memisahkan kandidat area buah (merah, kuning/oranye, hijau cerah halus) dari latar belakang daun.")
-                s1, s2, s3, s4 = st.columns(4)
-                s1.image(detail_step["mask_merah"], caption="Mask Merah", width="stretch")
-                s2.image(detail_step["mask_kuning"], caption="Mask Kuning/Oranye", width="stretch")
-                s3.image(detail_step["mask_hijau"], caption="Mask Hijau Buah", width="stretch")
-                s4.image(detail_step["mask_bersih"], caption="Mask Gabungan (Morfologi)", width="stretch")
-
-            with tab3:
-                if deteksi:
-                    tabel = [
-                        {
-                            "No": f"#{d['id']}",
-                            "Kriteria": d["kelas"],
-                            "Lingkaran": {0: "Merah", 1: "Kuning", 2: "Hijau"}[d["kelas_idx"]],
-                            "Keyakinan (%)": round(d["keyakinan"] * 100, 1),
-                            "Posisi (x, y)": f"{d['pusat']}",
-                            "Radius (px)": d["radius"],
-                        }
-                        for d in deteksi
-                    ]
-                    st.dataframe(
-                        tabel,
-                        width="stretch",
-                        hide_index=True,
-                        column_config={
-                            "Keyakinan (%)": st.column_config.ProgressColumn(
-                                "Keyakinan SVM", format="%.1f%%", min_value=0.0, max_value=100.0
-                            )
-                        },
-                    )
-                else:
-                    st.warning("Tidak ada buah yang terdeteksi. Kembali ke langkah Config untuk memperkecil 'Radius minimum buah'.")
-
-        else:
-            img_prep = preprocessing(tmp_path)
-            img_prep_rgb = cv2.cvtColor(img_prep, cv2.COLOR_BGR2RGB)
-            fitur, detail = ekstraksi_hsv_detail(img_prep)
-            pred, proba = prediksi_svm(model, fitur)
-            hasil = LABEL_NAMES[pred]
-            t_pred = CLASS_THEME[pred]
-
-            _render_card_header(
-                "Ringkasan Klasifikasi Tunggal",
-                f"Berkas: {file_name} ({w_asli}×{h_asli} px)",
-            )
-
-            st.markdown(
-                f'<div class="tv-verdict" style="background:{t_pred["soft_bg"]};border:1px solid {t_pred["border"]};">'
-                f'<div>'
-                f'<div style="font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:{t_pred["accent"]};">Hasil Akhir Klasifikasi</div>'
-                f'<div style="font-size:1.55rem;font-weight:700;color:#111827;">{html.escape(hasil)}</div>'
-                f'<div style="font-size:0.85rem;color:#4B5563;">{html.escape(t_pred["desc"])}</div>'
-                f'</div>'
-                f'<div style="text-align:right;">'
-                f'<div style="font-size:1.85rem;font-weight:700;color:{t_pred["accent"]};">{proba[pred] * 100:.1f}%</div>'
-                f'<div style="font-size:0.72rem;font-weight:600;color:#6B7280;">KEYAKINAN SVM</div>'
-                f'</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-            tab1, tab2, tab3 = st.tabs(["Probabilitas & Rasio", "Step 1 & 2: HSV", "Step 3: 43 Fitur & Histogram"])
-
-            with tab1:
-                c_left, c_right = st.columns(2)
-                with c_left:
-                    st.markdown("**Probabilitas Kelas SVM**")
-                    for idx, nama in LABEL_NAMES.items():
-                        _render_gauge(nama, proba[idx], CLASS_THEME[idx]["accent"])
-                with c_right:
-                    st.markdown("**Rasio Piksel Warna Dominan**")
-                    rasio_colors = {"Merah": "#EF4444", "Kuning/Oranye": "#F59E0B", "Hijau": "#10B981"}
-                    for nama_warna, rasio in detail["rasio_warna"].items():
-                        _render_gauge(nama_warna, rasio, rasio_colors.get(nama_warna, "#10B981"))
-
-            with tab2:
-                c1, c2 = st.columns(2)
-                c1.image(img_asli_rgb, caption=f"Citra Asli ({w_asli}×{h_asli} px)", width="stretch")
-                c2.image(img_prep_rgb, caption="Hasil Preprocessing (500×500 px)", width="stretch")
-
-                hsv = detail["hsv"]
-                mask = detail["mask"]
-                img_masked_rgb = cv2.bitwise_and(img_prep_rgb, img_prep_rgb, mask=mask)
-                h_vis = (hsv[..., 0].astype(np.float32) * (255.0 / 179.0)).astype(np.uint8)
-                m1, m2, m3, m4 = st.columns(4)
-                m1.image(img_masked_rgb, caption="ROI Mask Elips Tengah", width="stretch")
-                m2.image(h_vis, caption="Channel H (Hue)", width="stretch")
-                m3.image(hsv[..., 1], caption="Channel S (Saturation)", width="stretch")
-                m4.image(hsv[..., 2], caption="Channel V (Value)", width="stretch")
-
-            with tab3:
-                stat_cols = st.columns(6)
-                for col, (k_stat, v_stat) in zip(stat_cols, detail["statistik"].items()):
-                    col.metric(k_stat, f"{v_stat:.4f}")
-
-                fig_hist = _plot_histogram_hsv(detail["hist_h"], detail["hist_s"], detail["hist_v"])
-                st.pyplot(fig_hist)
-                plt.close(fig_hist)
-
-        def _reset_upload():
-            st.session_state["uploaded_bytes"] = None
-            st.session_state["uploaded_name"] = None
-            st.session_state["wizard_step"] = 4
-            st.rerun()
-
-        _render_nav_buttons(back_label="Back", next_label="Upload Foto Baru", next_action=_reset_upload)
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
+    _render_nav_buttons(back_label="Kembali", next_label="Unggah Foto Baru", next_action=_reset_upload)
 
 
 # ==================== ALUR UTAMA APLIKASI ====================
 _init_state()
 active_step = int(st.session_state["wizard_step"])
-_inject_wizard_css(960 if active_step == 5 else 720)
+_inject_wizard_css(960)
 
 model, sumber = load_or_train_model()
 if model is None:

@@ -14,7 +14,7 @@ dataset/ (matang, setengah_matang, mentah)
 preprocessing.py        → center-crop persegi + resize 500×500
    │
    ▼
-ekstraksi_hsv.py        → 43 fitur HSV (statistik + histogram + rasio warna)
+ekstraksi_hsi.py        → 43 fitur HSI (statistik + histogram + rasio warna)
    │
    ▼
 build_dataset.py        → dataset_fitur.npz (X, y, nama, grup)
@@ -54,24 +54,27 @@ Menyeragamkan ukuran dan fokus area citra (`SIZE = 500`).
   2. Mengambil bagian tengah berbentuk persegi (`s = min(h, w)`).
   3. Resize ke `500 × 500` dan mengembalikan array BGR.
 
-### `ekstraksi_hsv.py` — Langkah 2: Ekstraksi 43 Fitur
+### `ekstraksi_hsi.py` — Langkah 2: Ekstraksi 43 Fitur
 
-Mengubah citra BGR → HSV lalu mengekstrak **43 fitur**:
+Mengubah citra BGR → RGB lalu menghitung HSI (Persamaan 1–4 artikel) dan
+mengekstrak **43 fitur**:
 
-1. **Statistik HSV (6 fitur, skala 0–1)**
-   - `Mean H` memakai *circular mean* agar merah di `0°` dan `179°` tidak
+1. **Statistik HSI (6 fitur, skala 0–1)**
+   - `Mean H` memakai *circular mean* agar merah di `0°` dan `360°` tidak
      rata-rata ke tengah.
-   - `Std H`, `Mean S`, `Std S`, `Mean V`, `Std V`.
-2. **Histogram HSV (34 fitur, ternormalisasi)**
-   - H 18 bin (0–180), S 8 bin (0–256), V 8 bin (0–256).
+   - `Std H`, `Mean S`, `Std S`, `Mean I`, `Std I`.
+2. **Histogram HSI (34 fitur, ternormalisasi)**
+   - H 18 bin (0–360), S 8 bin (0–1), I 8 bin (0–1).
 3. **Rasio warna (3 fitur)**
-   - Proporsi piksel Merah (`H <= 12` atau `H >= 165`), Kuning/Oranye
-     (`12 < H <= 32`), Hijau (`35 <= H <= 85`).
+   - Proporsi piksel Merah (`H <= 40` atau `H >= 330`), Kuning/Oranye
+     (`40 < H <= 75`), Hijau (`75 < H <= 150`).
 
 Fungsi:
-- **`ekstraksi_hsv_detail(img_bgr)`** → `(fitur, detail)`; `detail` berisi HSV,
+- **`rgb_to_hsi(r, g, b)`** → konversi vektor RGB ke H, S, I (H derajat 0–360,
+  S dan I 0–1) sesuai Persamaan 1–4 artikel.
+- **`ekstraksi_hsi_detail(img_bgr)`** → `(fitur, detail)`; `detail` berisi HSI,
   mask, statistik, histogram, dan rasio warna untuk visualisasi aplikasi.
-- **`ekstraksi_hsv(img_bgr)`** → hanya vektor 43 fitur.
+- **`ekstraksi_hsi(img_bgr)`** → hanya vektor 43 fitur.
 
 ### `build_dataset.py` — Langkah 3: Penyusunan Dataset Fitur
 
@@ -82,7 +85,7 @@ Fungsi:
   - Nama generik seperti `matang_001.jpg` dibiarkan utuh.
 - **`build_dataset()`**:
   1. Membaca seluruh citra tiap kelas (`.jpg`, `.jpeg`, `.png`, `.bmp`).
-  2. Menjalankan `preprocessing()` + `ekstraksi_hsv()`.
+  2. Menjalankan `preprocessing()` + `ekstraksi_hsi()`.
   3. Menyimpan `X`, `y`, `nama`, dan `grup` ke `dataset_fitur.npz`.
 
 ### `svm_model.py` — Langkah 4: SVM
@@ -163,10 +166,12 @@ Memotong setiap kotak tomat dari dataset YOLO menjadi gambar per kelas.
 
 Membuat citra contoh sintetis (lingkaran merah/kuning/hijau) untuk uji cepat.
 
-### `ekstraksi_hsi.py` & `knn.py` (Legacy)
+### `knn.py` & `ekstraksi_hsv.py` (Legacy)
 
-Implementasi awal **HSI + KNN** sebelum sistem ditingkatkan. Tidak dipakai
-oleh pipeline utama, disimpan sebagai referensi.
+`knn.py` adalah implementasi awal klasifikasi KNN (jarak Euclidean) sebelum
+sistem ditingkatkan ke SVM; disimpan sebagai referensi/lampiran artikel.
+`ekstraksi_hsv.py` adalah implementasi alternatif 43 fitur HSV (versi sebelum
+beralih ke HSI), disimpan sebagai pembanding.
 
 ---
 

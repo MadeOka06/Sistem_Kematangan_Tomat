@@ -2,7 +2,7 @@
 """
 main.py - MENJALANKAN SELURUH PROSES DALAM SATU PERINTAH
 Pipeline lengkap:
-    preprocessing -> ekstraksi HSV -> klasifikasi SVM -> evaluasi akurasi
+    preprocessing -> ekstraksi HSI -> klasifikasi SVM -> evaluasi akurasi
 
 COMMAND:
     python main.py
@@ -24,7 +24,7 @@ FILE_DATA = "dataset_fitur.npz"
 
 def main():
     print("=" * 60)
-    print("    SISTEM KLASIFIKASI KEMATANGAN TOMAT (SVM + HSV)")
+    print("    SISTEM KLASIFIKASI KEMATANGAN TOMAT (SVM + HSI)")
     print("=" * 60)
 
     bangun_ulang = "--rebuild" in sys.argv or "-r" in sys.argv

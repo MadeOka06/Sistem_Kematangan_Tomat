@@ -1,7 +1,7 @@
 """
 LANGKAH 3 - MEMBANGUN DATASET FITUR
 Memproses seluruh citra di folder dataset/ (matang, setengah_matang, mentah),
-menghitung 43 fitur HSV tiap citra, lalu menyimpan ke file dataset_fitur.npz
+menghitung 43 fitur HSI tiap citra, lalu menyimpan ke file dataset_fitur.npz
 dengan format: X (fitur), y (label), nama (nama file), dan grup (identitas
 foto sumber untuk split evaluasi).
 
@@ -21,7 +21,7 @@ import sys
 import numpy as np
 
 from preprocessing import preprocessing
-from ekstraksi_hsv import ekstraksi_hsv
+from ekstraksi_hsi import ekstraksi_hsi
 
 LABEL_MAP = {"matang": 0, "setengah_matang": 1, "mentah": 2}
 PATH_DATASET = "dataset"
@@ -63,7 +63,7 @@ def build_dataset():
             path = os.path.join(folder, f)
             try:
                 img = preprocessing(path)
-                fitur = ekstraksi_hsv(img)
+                fitur = ekstraksi_hsi(img)
                 X.append(fitur)
                 y.append(label)
                 nama.append(f)
